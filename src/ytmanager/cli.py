@@ -80,7 +80,7 @@ def cmd_remove_duplicates(client: YouTubeClient, args: argparse.Namespace) -> No
 
 
 def run_tv(action: tv.Action) -> None:
-    auth = tv.load_auth(tv.AUTH_FILE)  # fails before opening any connection
+    auth = tv.load_saved_auth()  # fails before opening any connection
 
     async def go() -> None:
         async with tv.make_api() as api:
@@ -131,7 +131,7 @@ def cmd_tv_autoplay(args: argparse.Namespace) -> None:
 
 
 def cmd_tv_play_playlist(client: YouTubeClient, args: argparse.Namespace) -> None:
-    auth = tv.load_auth(tv.AUTH_FILE)  # fails before fetching or connecting
+    auth = tv.load_saved_auth()  # fails before fetching or connecting
     videos = client.list_playlist_videos(args.playlist_id)
     if not videos:
         print(f"Playlist {args.playlist_id} is empty. Nothing to play.", file=sys.stderr)

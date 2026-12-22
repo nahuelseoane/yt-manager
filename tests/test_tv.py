@@ -111,6 +111,30 @@ def test_save_then_load_returns_same_data(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
 
 
+def test_save_creates_missing_folder(tmp_path):
+    path = tmp_path / "config" / "yt-manager" / "tv_auth.json"
+
+    tv.save_auth(path, AUTH)
+
+    assert tv.load_auth(path) == AUTH
+
+
+def test_failed_save_keeps_old_login(tmp_path, monkeypatch):
+    path = tmp_path / "tv_auth.json"
+    tv.save_auth(path, AUTH)
+
+    def broken_dump(data, f, **kw):
+        f.write("{half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tv.json, "dump", broken_dump)
+    with pytest.raises(OSError):
+        tv.save_auth(path, REFRESHED)
+
+    assert tv.load_auth(path) == AUTH
+    assert list(tmp_path.iterdir()) == [path]  # no temporary file left behind
+
+
 def test_load_missing_file_raises_not_paired(tmp_path):
     with pytest.raises(tv.NotPairedError):
         tv.load_auth(tmp_path / "tv_auth.json")
@@ -216,9 +240,20 @@ def test_send_raises_when_tv_rejects_command(tmp_path):
 
 @pytest.fixture
 def auth_path(tmp_path, monkeypatch):
-    path = tmp_path / "tv_auth.json"
+    path = tmp_path / "config" / "tv_auth.json"
+    path.parent.mkdir()
     monkeypatch.setattr(tv, "AUTH_FILE", path)
+    monkeypatch.chdir(tmp_path)  # so a real tv_auth.json here is never read
     return path
+
+
+def test_old_login_moves_to_new_location_on_first_command(auth_path, monkeypatch):
+    tv.save_auth(tv.LEGACY_AUTH_FILE, AUTH)
+    monkeypatch.setattr(tv, "make_api", lambda: FakeLoungeApi())
+
+    main(["tv", "pause"])
+
+    assert tv.load_auth(auth_path)["loungeIdToken"] == "token2"  # the refreshed one
 
 
 def test_tv_command_without_pairing_exits_with_hint(auth_path, monkeypatch, capsys):

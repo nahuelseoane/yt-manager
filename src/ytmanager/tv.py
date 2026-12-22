@@ -8,6 +8,8 @@ parameter so tests can pass a fake.
 import asyncio
 import json
 import logging
+import os
+import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +24,10 @@ from pyytlounge.models import State
 
 from ytmanager.client import Video
 
-AUTH_FILE = Path("tv_auth.json")
+# A fixed place, so `ytm tv` works from any folder.
+AUTH_FILE = Path.home() / ".config" / "yt-manager" / "tv_auth.json"
+# Where older versions saved it: the folder the command was run from.
+LEGACY_AUTH_FILE = Path("tv_auth.json")
 DEVICE_NAME = "yt-manager"  # shown on the TV as the connected remote
 
 # A command to run once connected, e.g. `lambda api: api.pause()`.
@@ -63,9 +68,17 @@ def auth_state(api) -> dict:
 
 
 def save_auth(path: Path, data: dict) -> None:
-    # The file holds the lounge token, so keep it private.
-    path.write_text(json.dumps(data, indent=2))
-    path.chmod(0o600)
+    # The file holds the lounge token. mkstemp creates a file only we can read,
+    # and os.replace swaps it in whole, so a failed write keeps the old login.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:  # clean up on Ctrl+C too
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def load_auth(path: Path) -> dict:
@@ -75,6 +88,17 @@ def load_auth(path: Path) -> dict:
         return json.loads(path.read_text())
     except json.JSONDecodeError:
         raise InvalidAuthError
+
+
+def load_saved_auth() -> dict:
+    """Load the login from AUTH_FILE, or from the old location if it's only there.
+
+    Commands save the refreshed login to AUTH_FILE, so an old file moves over
+    the first time it's used.
+    """
+    if not AUTH_FILE.exists() and LEGACY_AUTH_FILE.exists():
+        return load_auth(LEGACY_AUTH_FILE)
+    return load_auth(AUTH_FILE)
 
 
 async def pair(api, code: str, path: Path) -> str:
