@@ -68,7 +68,7 @@ ytm tv play-playlist PLAYLIST_ID
 
 - **YouTube Data API v3 + OAuth 2.0** (installed-app flow). The token is cached in `token.json`, and paginated list calls go through a single helper.
 - **Dependency injection for testability**: `YouTubeClient` receives the API service, and the TV functions receive the lounge API object, so tests can pass in fakes.
-- **Tests with fakes, no network**: a fake service mimics the `service.resource().method(**params).execute()` chain, and a fake lounge API uses the library's real auth data class. 88 pytest tests run offline.
+- **Tests with fakes, no network**: a fake service mimics the `service.resource().method(**params).execute()` chain, and a fake lounge API uses the library's real auth data class. 91 pytest tests run offline.
 - **Safe destructive operations**: `remove-duplicates` offers `--dry-run`, shows the quota cost and asks before deleting. If one delete fails partway through, it stops and reports how many were removed.
 - **Readable error handling**: API errors, network errors and invalid saved logins become one-line messages with exit code 1, not tracebacks.
 - **Async TV control** through the unofficial YouTube Lounge API ([pyytlounge](https://github.com/FabioGNR/pyytlounge)), run with `asyncio.run`. It lives in its own module, separate from the Data API client, and TV commands never start the Google login.
@@ -126,8 +126,13 @@ Open YouTube on the TV → **Settings → Link with TV code**, then:
 ytm tv pair CODE
 ```
 
-This saves `tv_auth.json` (gitignored). It holds the TV's login token, so
-treat it like `token.json`: don't share or commit it. The YouTube app must be
+This saves the login to `~/.config/yt-manager/tv_auth.json`, so remote commands
+like `ytm tv pause` work from any folder. It holds the TV's login token, so
+treat it like `token.json`: don't share or commit it. If you paired with an
+older version, run a TV command once from the folder with the old
+`tv_auth.json`; the login is copied over and you can delete the old file.
+`play-playlist` also uses `client_secret.json` and `token.json`, so run it from
+the project folder. The YouTube app must be
 open on the TV when you send a command.
 
 ### Playing a playlist on the TV

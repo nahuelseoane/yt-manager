@@ -3,7 +3,6 @@ touches the network."""
 
 import asyncio
 import gc
-import json
 
 import aiohttp
 import pytest
@@ -95,6 +94,13 @@ class FakeLoungeApi:
         return "Living Room TV"
 
 
+def assert_saved(path, expected):
+    """Check the fields we rely on. Newer pyytlounge versions save extra ones
+    (3.6.0 added deviceId), and those are fine."""
+    saved = tv.load_auth(path)
+    assert {key: saved.get(key) for key in expected} == expected
+
+
 def call_names(api):
     return [call[0] for call in api.calls]
 
@@ -109,6 +115,30 @@ def test_save_then_load_returns_same_data(tmp_path):
 
     assert tv.load_auth(path) == AUTH
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_save_creates_missing_folder(tmp_path):
+    path = tmp_path / "config" / "yt-manager" / "tv_auth.json"
+
+    tv.save_auth(path, AUTH)
+
+    assert tv.load_auth(path) == AUTH
+
+
+def test_failed_save_keeps_old_login(tmp_path, monkeypatch):
+    path = tmp_path / "tv_auth.json"
+    tv.save_auth(path, AUTH)
+
+    def broken_dump(data, f, **kw):
+        f.write("{half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tv.json, "dump", broken_dump)
+    with pytest.raises(OSError):
+        tv.save_auth(path, REFRESHED)
+
+    assert tv.load_auth(path) == AUTH
+    assert list(tmp_path.iterdir()) == [path]  # no temporary file left behind
 
 
 def test_load_missing_file_raises_not_paired(tmp_path):
@@ -147,7 +177,7 @@ def test_pair_saves_auth_state_and_returns_screen_name(tmp_path):
 
     assert name == "Living Room TV"
     assert api.calls == [("pair", "123456789012")]
-    assert json.loads(path.read_text()) == AUTH
+    assert_saved(path, AUTH)
 
 
 def test_failed_pair_saves_nothing(tmp_path):
@@ -169,7 +199,7 @@ def test_send_saves_refreshed_token_then_runs_command(tmp_path):
     asyncio.run(tv.send(api, AUTH, path, lambda a: a.pause()))
 
     assert call_names(api) == ["load_auth_state", "refresh_auth", "connect", "pause"]
-    assert tv.load_auth(path) == REFRESHED
+    assert_saved(path, REFRESHED)
 
 
 @pytest.mark.parametrize(
@@ -216,9 +246,20 @@ def test_send_raises_when_tv_rejects_command(tmp_path):
 
 @pytest.fixture
 def auth_path(tmp_path, monkeypatch):
-    path = tmp_path / "tv_auth.json"
+    path = tmp_path / "config" / "tv_auth.json"
+    path.parent.mkdir()
     monkeypatch.setattr(tv, "AUTH_FILE", path)
+    monkeypatch.chdir(tmp_path)  # so a real tv_auth.json here is never read
     return path
+
+
+def test_old_login_moves_to_new_location_on_first_command(auth_path, monkeypatch):
+    tv.save_auth(tv.LEGACY_AUTH_FILE, AUTH)
+    monkeypatch.setattr(tv, "make_api", lambda: FakeLoungeApi())
+
+    main(["tv", "pause"])
+
+    assert_saved(auth_path, REFRESHED)
 
 
 def test_tv_command_without_pairing_exits_with_hint(auth_path, monkeypatch, capsys):

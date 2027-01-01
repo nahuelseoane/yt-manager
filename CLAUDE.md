@@ -12,7 +12,8 @@ developer moving into Python automation / QA automation.
   returns dataclasses (`Playlist`, `Video`). Receives the service by injection.
 - `src/ytmanager/export.py`: CSV export.
 - `src/ytmanager/tv.py`: TV remote via the unofficial Lounge API (pyytlounge).
-  Separate from the Data API: no OAuth, auth state in `tv_auth.json`.
+  Separate from the Data API: no OAuth, auth state in
+  `~/.config/yt-manager/tv_auth.json`.
 - `src/ytmanager/cli.py`: argparse subcommands. Keep it thin: parse args, call the
   client, print.
 - `tests/`: pytest with `tests/fakes.py` (fake service mimicking the
